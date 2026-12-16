@@ -75,7 +75,7 @@ h1,h2{font:800 clamp(24px,6.6vw,28px)/1.15 'Plus Jakarta Sans',sans-serif;margin
 <div class="app" id="app">
 <div class="snow" id="snow" aria-hidden="true"></div>
 <svg class="lights" viewBox="0 0 430 44" preserveAspectRatio="none" aria-hidden="true" id="lights"></svg>
-<button class="snd" id="snd" aria-label="Sound on/off"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path id="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+<button class="snd" id="snd" aria-label="Sound on/off"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path id="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" style="display:none"/><path id="mute" d="M16 9l5 6M21 9l-5 6"/></svg></button>
 
 <section class="slide on" data-i="0">
 <div class="stage"><div class="box" id="s1"></div></div>
@@ -112,7 +112,7 @@ h1,h2{font:800 clamp(24px,6.6vw,28px)/1.15 'Plus Jakarta Sans',sans-serif;margin
 
 <section class="slide" data-i="3">
 <p class="eyebrow">YOUR CHRISTMAS GIFT · EPISODE 1 FREE</p>
-<h2 style="margin-top:8px">Tap a story to start reading</h2>
+<h2 style="margin-top:8px">Tap a story to start watching</h2>
 <div style="flex:1;display:flex;flex-direction:column;justify-content:center"><div class="grid" id="g1" style="margin:0"></div>
 <div class="grid b" id="g2"></div></div>
 <div class="copy" style="margin-top:12px">
@@ -132,7 +132,8 @@ const CONFIG = {
   links: ['#','#','#','#','#'],            // Episode 1 URL for each image (same order)
   defaultPick: 3,                          // preselected card on the last screen (1-5)
   signInUrl: '#', termsUrl: '#',
-  musicUrl: 'assets/music.mp3'             // e.g. /build/land/onboarding-next/music.mp3
+  musicUrl: 'assets/music.mp3',                   // loops seamlessly; swap for your own track
+  musicOnFirstTap: true                    // browsers block autoplay: music starts on the first tap anywhere
 };
 /* =============================================== */
 const $ = s => document.querySelector(s), img = n => CONFIG.images[n-1];
@@ -179,10 +180,7 @@ const show = i => {
   const prev = slides[cur]; setTimeout(()=>prev.classList.remove('out'),450);
   cur = i; slides[cur].classList.add('on');
 };
-document.querySelectorAll('.next').forEach(b=>b.addEventListener('click',()=>{
-  if(cur===0&&!musicStarted) startMusic();
-  show(cur+1);
-}));
+document.querySelectorAll('.next').forEach(b=>b.addEventListener('click',()=>show(cur+1)));
 let x0=null;
 $('#app').addEventListener('touchstart',e=>{x0=e.touches[0].clientX},{passive:true});
 $('#app').addEventListener('touchend',e=>{ if(x0==null||cur===3) return; const dx=e.changedTouches[0].clientX-x0; if(Math.abs(dx)>50) show(cur+(dx<0?1:-1)); x0=null; });
@@ -200,46 +198,28 @@ $('#lights').innerHTML = `<path d="M0 8 Q50 36 107 18 T215 10 T322 18 T430 12" f
   Array.from({length:11},(_,i)=>{const x=18+i*40,y=14+Math.round(8*Math.abs(Math.sin(i*1.3)));const c=cols[i%4];
   return `<circle cx="${x}" cy="${y}" r="9" fill="${c}" opacity=".2"/><circle class="b" cx="${x}" cy="${y}" r="4.5" fill="${c}" style="animation-delay:${(i%3)*.5}s"/>`}).join('');
 
-// Sound
-let audio=null, on=false, musicStarted=false;
-const startMusic=()=>{
-  if(!CONFIG.musicUrl) return;
-  musicStarted=true;
+// Sound: Web Audio for a gap-free loop; falls back to <audio> where fetch is blocked (e.g. opened from disk)
+let ctx=null, gain=null, el=null, started=false, on=false;
+const icon = v => { $('#wave').style.display = v ? '' : 'none'; $('#mute').style.display = v ? 'none' : ''; };
+const setOn = v => { on=v; icon(v);
+  if(gain) gain.gain.setTargetAtTime(v ? .8 : 0, ctx.currentTime, .25);
+  if(el) el.muted = !v; };
+async function start(){
+  if(started || !CONFIG.musicUrl) return; started=true;
   try{
-    audio=audio||Object.assign(new Audio(CONFIG.musicUrl),{loop:true});
-    on=true;
-    audio.play().catch(()=>{on=false});
-  }catch(e){on=false}
-};
-let clickAudio=null;
-const playClickSound=()=>{
-  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-  if(!AudioContextClass) return;
-  clickAudio=clickAudio||new AudioContextClass();
-  const playChime=()=>{
-    [1046.5,1318.5,1568].forEach((frequency,i)=>{
-      const start=clickAudio.currentTime+i*.065;
-      const oscillator=clickAudio.createOscillator(),gain=clickAudio.createGain();
-      oscillator.type='sine';
-      oscillator.frequency.value=frequency;
-      gain.gain.setValueAtTime(.0001,start);
-      gain.gain.exponentialRampToValueAtTime(.055,start+.012);
-      gain.gain.exponentialRampToValueAtTime(.0001,start+.38);
-      oscillator.connect(gain); gain.connect(clickAudio.destination);
-      oscillator.start(start); oscillator.stop(start+.39);
-    });
-  };
-  if(clickAudio.state==='suspended') clickAudio.resume().then(playChime).catch(error=>console.warn('Button sound could not start:',error));
-  else playChime();
-};
-$('#app').addEventListener('click',e=>{
-  if(e.target instanceof Element&&e.target.closest('button, .cta, .ghost')) playClickSound();
-});
-$('#snd').addEventListener('click',()=>{
-  if(!CONFIG.musicUrl) return;
-  musicStarted=true;
-  try{ audio = audio || Object.assign(new Audio(CONFIG.musicUrl),{loop:true}); on=!on; on?audio.play().catch(()=>{on=false}):audio.pause(); }catch(e){}
-});
+    ctx = new (window.AudioContext||window.webkitAudioContext)();
+    gain = ctx.createGain(); gain.gain.value = 0; gain.connect(ctx.destination);
+    const buf = await ctx.decodeAudioData(await (await fetch(CONFIG.musicUrl)).arrayBuffer());
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(gain); src.start();
+    setOn(true);
+  }catch(e){
+    gain = null; try{ ctx && ctx.close(); }catch(_){}
+    try{ el = new Audio(CONFIG.musicUrl); el.loop = true; el.volume = .8; await el.play(); setOn(true); }
+    catch(e2){ el = null; started = false; icon(false); }
+  }
+}
+$('#snd').addEventListener('click', e => { e.stopPropagation(); if(!started) start(); else { if(ctx && ctx.state==='suspended') ctx.resume(); setOn(!on); } });
+if(CONFIG.musicOnFirstTap) $('#app').addEventListener('pointerdown', () => start(), {once:true});
 }
 </script>
 </body>
